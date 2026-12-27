@@ -399,7 +399,7 @@ export function ChatView({ accessToken }: ChatViewProps) {
                 )
               )
             } else if (event.type === 'error') {
-              throw new Error(event.error || 'Gemini 回應發生錯誤')
+              throw new Error(event.error || 'AI 回應發生錯誤')
             }
           } catch (parseErr: any) {
             if (parseErr.message && parseErr.message !== 'Unexpected end of JSON input') {
@@ -793,7 +793,7 @@ export function ChatView({ accessToken }: ChatViewProps) {
                           <span>
                             {msg.isSearchingTool
                               ? '正在比對 pgvector 向量資料庫...'
-                              : 'Gemini 正在思考並生成回應...'}
+                              : 'AI 正在思考並生成回應...'}
                           </span>
                         </div>
                       )}

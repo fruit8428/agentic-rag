@@ -103,3 +103,11 @@
 - [x] 4. 驗證（`backend/tests/test_module13_db_search.py` 12 項整合測試於本機 PostgreSQL + pgvector 通過；本機量測 2 萬分塊下向量檢索由約 0.8 秒降至約 27 毫秒，且不再受 1000 筆上限截斷）
 - [ ] 5. 在 Supabase 執行 013 遷移檔，部署後以實際問題確認搜尋結果與速度
 
+### 模組 14：改用 Claude 回答問題
+- [x] 1. 規劃並建立模組 14 實施計劃（`.agent/plans/14.改用Claude回答.md`）
+- [x] 2. 後端（`services/claude_agent.py`：官方 `anthropic` SDK、第一次呼叫即串流、最多 4 輪工具、查不到如實告知、伺服器端備援；`routers/chat.py` 依 `ANTHROPIC_API_KEY` 切換並保留 Gemini 流程；`config.py` 新增 `CLAUDE_MODEL`、`CLAUDE_EFFORT`）
+- [x] 3. AI 指示改寫為適用一般公告查詢（不再只針對年會頒獎名單）
+- [x] 4. 驗證（`backend/tests/test_module14_claude_agent.py` 15 項測試以模擬回應通過；前端 TypeScript 檢查通過）
+- [ ] 5. 以真正的 API 金鑰驗證，並比較 Sonnet 5.6 與 Opus 5.6 的正確性、速度與費用
+- [ ] 6. 在 Vercel 設定 `ANTHROPIC_API_KEY`、`CLAUDE_MODEL`、`CLAUDE_EFFORT` 後部署
+

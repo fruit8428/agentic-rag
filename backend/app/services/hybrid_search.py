@@ -310,6 +310,7 @@ async def rerank_candidates(
     query: str,
     candidates: List[dict],
     top_k: int = 8,
+    use_llm: bool = True,
 ) -> List[dict]:
     """
     階段三：AI 精準重排序（Reranker + 專有名詞零遺漏保護）。
@@ -325,7 +326,7 @@ async def rerank_candidates(
     llm_scores: Dict[str, RerankItemSchema] = {}
 
     # 若為概念型問題（無特定專有名詞命中），呼叫 Gemini 執行 Cross-Attention 語意重排序
-    if not has_exact_kw and len(candidates) > 1:
+    if use_llm and not has_exact_kw and len(candidates) > 1:
         try:
             snippets_for_llm = []
             for c in candidates[:8]:
@@ -664,9 +665,10 @@ async def execute_hybrid_rerank_search(
     category_filter: Optional[str] = None,
     match_threshold: float = 0.2,
     top_k: int = 8,
+    use_llm_rerank: bool = True,
 ) -> List[dict]:
     """
-    完整檢索管道：
+    完整檢索管道（use_llm_rerank=False 時略過額外的 AI 重排序呼叫，由回答的模型自行判讀，省一次來回）：
     1. 軌道 A 關鍵字檢索 ＋ 軌道 B 向量檢索（模組 13：皆由資料庫執行並同時進行，可見性規則在 SQL 內套用）
     2. RRF 倒數排名融合（rrf_score & match_type）
     3. AI 精準重排序（rerank_score & rerank_reason）
@@ -690,7 +692,7 @@ async def execute_hybrid_rerank_search(
             return []
 
     fused_candidates = reciprocal_rank_fusion(kw_hits, vec_hits, k=RRF_K)
-    final_results = await rerank_candidates(query, fused_candidates, top_k=top_k)
+    final_results = await rerank_candidates(query, fused_candidates, top_k=top_k, use_llm=use_llm_rerank)
     for r in final_results:
         r.setdefault("scope", "club")
     return final_results

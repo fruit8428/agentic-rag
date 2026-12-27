@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     LLM_MODEL: str = os.getenv("LLM_MODEL", "").strip() or "gemini-3.5-flash"
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "").strip() or "gemini-embedding-001"
 
+    # 模組 14：回答問題改用 Claude（Anthropic API）。未設定金鑰時自動沿用 Gemini 回答，方便分階段上線。
+    ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    # 型號名稱永遠對應同一個模型，新版會用新名稱發布；要升級時改這個環境變數即可，不必改程式
+    CLAUDE_MODEL: str = os.getenv("CLAUDE_MODEL", "").strip() or "claude-opus-5-6"
+    # 思考深度：low / medium / high / xhigh / max。越高越仔細，但越慢、越貴
+    CLAUDE_EFFORT: str = os.getenv("CLAUDE_EFFORT", "").strip().lower() or "medium"
+
     # LangSmith
     LANGSMITH_TRACING: str = os.getenv("LANGSMITH_TRACING", "true")
     LANGSMITH_ENDPOINT: str = os.getenv(

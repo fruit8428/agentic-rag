@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import datetime, timezone, timedelta
 from typing import Optional
@@ -18,6 +19,7 @@ from app.services.additional_tools import (
     execute_web_search_tool,
 )
 from app.services.subagent import execute_isolated_subagent
+from app.services import claude_agent
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -705,7 +707,9 @@ async def chat_stream(
             if new_title:
                 yield f"data: {json.dumps({'type': 'title_updated', 'title': new_title}, ensure_ascii=False)}\n\n"
 
-            async for event in run_agentic_rag_turn(
+            # 模組 14：有設定 ANTHROPIC_API_KEY 就用 Claude 回答，否則沿用原本的 Gemini 流程
+            run_turn = claude_agent.run_claude_turn if claude_agent.is_enabled() else run_agentic_rag_turn
+            async for event in run_turn(
                 user=user,
                 history_messages=openai_messages,
                 has_documents=has_documents,
@@ -746,7 +750,12 @@ async def chat_stream(
                 yield f"data: {json.dumps({'type': 'done', 'message': None}, ensure_ascii=False)}\n\n"
 
         except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'error': str(e)}, ensure_ascii=False)}\n\n"
+            if claude_agent.is_enabled():
+                logging.getLogger(__name__).exception("Claude 回答失敗")
+                message = claude_agent.friendly_error(e)
+            else:
+                message = str(e)
+            yield f"data: {json.dumps({'type': 'error', 'error': message}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         event_generator(),

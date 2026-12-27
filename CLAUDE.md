@@ -6,17 +6,19 @@ RAG 應用，具有聊天（預設）和文件導入界面。通過環境變數�
 - 前端：React + Vite + Tailwind + shadcn/ui
 - 後端：Python + FastAPI
 - 數據庫：Supabase（Postgres、pgvector、認證、存儲、實時）
-- LLM：Google AI Studio / Gemini API（透過 OpenAI 兼容端點 `https://generativelanguage.googleapis.com/v1beta/openai/`，支援對話、工具調用與 Embedding）
+- 回答問題的 LLM：Claude（Anthropic 官方 `anthropic` SDK，`backend/app/services/claude_agent.py`）。型號與思考深度由環境變數 `CLAUDE_MODEL`、`CLAUDE_EFFORT` 決定；未設定 `ANTHROPIC_API_KEY` 時沿用 Gemini 回答
+- Embedding 與輔助 LLM（元數據提取、Text-to-SQL 規劃、子代理彙整）：Google AI Studio / Gemini API（透過 OpenAI 兼容端點 `https://generativelanguage.googleapis.com/v1beta/openai/`）
 - 可觀測性：LangSmith
 
 ## 規則
 - Python 後端必須使用 `venv` 虛擬環境
-- 不使用 LangChain，不使用 LangGraph - 僅使用原始 `openai` SDK（指向 Google AI Studio 的 OpenAI 兼容端點）調用
+- 不使用 LangChain，不使用 LangGraph - 呼叫 Claude 一律使用官方 `anthropic` SDK（不要用 OpenAI 兼容端點）；呼叫 Gemini 使用原始 `openai` SDK（指向 Google AI Studio 的 OpenAI 兼容端點）
 - 使用 Pydantic 進行結構化 LLM 輸出
 - 所有表都需要行級安全性（RLS） - 用戶只能看到自己的數據
 - 通過 SSE 進行流式聊天回應
 - 使用 Supabase Realtime 進行導入狀態更新
-- 從模組 1 起統一使用無狀態 Chat Completions API - 在 Supabase 自行存儲和發送聊天歷史（Threads 與 Messages）
+- 檢索一律走資料庫端 SQL 函數（`013_module13_db_side_search.sql`），可見性規則（地區公開／本社／管理員）在 SQL 內套用
+- 無狀態對話 - 在 Supabase 自行存儲和發送聊天歷史（Threads 與 Messages）
 - 導入僅限手動文件上傳 - 沒有連接器或自動化管道
 
 ## 規劃

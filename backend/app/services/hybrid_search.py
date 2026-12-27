@@ -1,4 +1,6 @@
+import asyncio
 import json
+import logging
 import math
 import re
 from typing import Dict, List, Optional
@@ -10,6 +12,8 @@ from app.config import settings
 from app.llm import llm_client
 from app.services.ingestion import embed_query
 from app.services.record_manager import compute_sha256_text
+
+logger = logging.getLogger(__name__)
 
 RRF_K = 60  # 標準 Reciprocal Rank Fusion 常數 k=60
 
@@ -43,7 +47,7 @@ def extract_keywords(query: str) -> List[str]:
     return tokens
 
 
-@traceable(name="track_a_lexical_keyword_search", run_type="retriever")
+@traceable(name="track_a_lexical_keyword_search_legacy", run_type="retriever")
 def lexical_keyword_search(
     user: AuthenticatedUser,
     query: str,
@@ -403,6 +407,255 @@ async def rerank_candidates(
     return reranked[:top_k]
 
 
+def _snippets_for_keyword(lines: List[str], kw: str) -> List[str]:
+    """擷取包含關鍵字的前後行，作為醒目提示（防止模型在長表格中漏看）。"""
+    out = []
+    for idx, ln in enumerate(lines):
+        if kw.lower() in ln.lower():
+            out.append("  • " + " / ".join(lines[max(0, idx - 1) : min(len(lines), idx + 3)]))
+    return out
+
+
+def build_keyword_hits(rows: List[dict], keywords: List[str]) -> List[dict]:
+    """
+    把資料庫回傳的關鍵字命中分塊整理成軌道 A 的結果：
+    內容完全相同的分塊只留一筆、標出命中行、依（命中關鍵字種類數, 命中行數, 段落順序）排名。
+    """
+    hits: List[dict] = []
+    seen_hashes: set[str] = set()
+    for row in rows:
+        content_text = row.get("content") or ""
+        sig = compute_sha256_text(content_text)
+        if sig in seen_hashes:
+            continue
+        seen_hashes.add(sig)
+
+        lines = [ln.strip() for ln in content_text.splitlines() if ln.strip()]
+        matched_keywords: List[str] = []
+        hit_count = 0
+        headers: List[str] = []
+        for kw in keywords:
+            if kw.lower() not in content_text.lower():
+                continue
+            matched_keywords.append(kw)
+            snippets = _snippets_for_keyword(lines, kw)
+            hit_count += len(snippets)
+            if snippets:
+                headers.append(
+                    f"【⚡關鍵字「{kw}」精準命中行（共 {len(snippets)} 處，請務必全部列入回答）】：\n" + "\n".join(snippets)
+                )
+        if not matched_keywords:
+            continue
+        highlight_header = ("\n\n".join(headers) + "\n\n【完整段落內容】：\n") if headers else ""
+        hits.append(
+            {
+                "id": row["id"],
+                "document_id": row["document_id"],
+                "filename": row.get("filename") or "未知文件",
+                "scope": row.get("scope") or "club",
+                "category": row.get("category"),
+                "event_or_year": row.get("event_or_year"),
+                "chunk_index": row.get("chunk_index", 0),
+                "raw_content": content_text,
+                "content": highlight_header + content_text,
+                "kw_hit_count": hit_count,
+                "matched_keywords": matched_keywords,
+            }
+        )
+
+    hits.sort(
+        key=lambda x: (-len(x["matched_keywords"]), -int(x["kw_hit_count"]), int(x["chunk_index"]))
+    )
+    for idx, item in enumerate(hits):
+        item["keyword_rank"] = idx + 1
+    return hits
+
+
+def build_vector_hits(rows: List[dict], match_count: int) -> List[dict]:
+    """把資料庫回傳的向量檢索結果（已依相似度排序）整理成軌道 B 的結果，並去除內容重複的分塊。"""
+    hits: List[dict] = []
+    seen_hashes: set[str] = set()
+    for row in rows:
+        raw_c = row.get("content") or ""
+        sig = compute_sha256_text(raw_c)
+        if sig in seen_hashes:
+            continue
+        seen_hashes.add(sig)
+        sim = round(float(row.get("similarity") or 0.0), 4)
+        hits.append(
+            {
+                "id": row["id"],
+                "document_id": row["document_id"],
+                "filename": row.get("filename") or "未知文件",
+                "scope": row.get("scope") or "club",
+                "category": row.get("category"),
+                "event_or_year": row.get("event_or_year"),
+                "chunk_index": row.get("chunk_index", 0),
+                "content": raw_c,
+                "raw_content": raw_c,
+                "similarity": sim,
+                "vector_similarity": sim,
+            }
+        )
+        if len(hits) >= match_count:
+            break
+    for idx, item in enumerate(hits):
+        item["vector_rank"] = idx + 1
+    return hits
+
+
+def _rpc_scope_params(user: AuthenticatedUser, document_id_filter: Optional[str], category_filter: Optional[str]) -> dict:
+    """可見性參數一律由後端依登入者決定，不接受前端傳入。"""
+    return {
+        "p_club_id": user.club_id,
+        "p_is_admin": bool(user.is_admin),
+        "p_document_id": document_id_filter,
+        "p_category": category_filter,
+    }
+
+
+def _is_missing_function_error(err: Exception) -> bool:
+    msg = str(err)
+    return "PGRST202" in msg or "Could not find the function" in msg or ("function" in msg and "does not exist" in msg)
+
+
+@traceable(name="track_a_lexical_keyword_search", run_type="retriever")
+async def db_keyword_search(
+    admin_supabase, user: AuthenticatedUser, keywords: List[str], scope_params: dict, match_count: int = 40
+) -> List[dict]:
+    """軌道 A：由資料庫做關鍵字比對（同一個查詢內套用可見性規則）。"""
+    if not keywords:
+        return []
+    res = await asyncio.to_thread(
+        lambda: admin_supabase.rpc(
+            "search_chunks_by_keywords", {"keywords": keywords, **scope_params, "match_count": match_count}
+        ).execute()
+    )
+    return build_keyword_hits(res.data or [], keywords)
+
+
+@traceable(name="track_b_dense_vector_search", run_type="retriever")
+async def db_vector_search(
+    admin_supabase, user: AuthenticatedUser, query: str, scope_params: dict, match_threshold: float, match_count: int
+) -> List[dict]:
+    """軌道 B：由資料庫用 HNSW 向量索引找出最相近的分塊（只回傳前幾名，不再整批抓回 Python 計算）。"""
+    query_vec = await embed_query(query)
+    res = await asyncio.to_thread(
+        lambda: admin_supabase.rpc(
+            "search_chunks_by_vector",
+            {
+                "query_embedding": query_vec,
+                **scope_params,
+                "match_threshold": match_threshold,
+                # 多抓一些，留給「內容重複去除」之後仍有足夠筆數
+                "match_count": match_count * 2,
+            },
+        ).execute()
+    )
+    return build_vector_hits(res.data or [], match_count)
+
+
+async def _db_side_dual_search(
+    user: AuthenticatedUser,
+    query: str,
+    document_id_filter: Optional[str],
+    category_filter: Optional[str],
+    match_threshold: float,
+    vector_count: int,
+) -> tuple[List[dict], List[dict]]:
+    """模組 13：兩條軌道同時進行；任一軌失敗不影響另一軌，但都失敗時把錯誤往上拋。"""
+    admin_supabase = get_admin_supabase()
+    scope_params = _rpc_scope_params(user, document_id_filter, category_filter)
+    kw_res, vec_res = await asyncio.gather(
+        db_keyword_search(admin_supabase, user, extract_keywords(query)[:4], scope_params),
+        db_vector_search(admin_supabase, user, query, scope_params, match_threshold, vector_count),
+        return_exceptions=True,
+    )
+    for res in (kw_res, vec_res):
+        if isinstance(res, Exception) and _is_missing_function_error(res):
+            raise res
+    if isinstance(kw_res, Exception) and isinstance(vec_res, Exception):
+        raise vec_res
+    if isinstance(kw_res, Exception):
+        logger.warning("關鍵字檢索失敗，僅使用向量檢索結果：%s", kw_res)
+        kw_res = []
+    if isinstance(vec_res, Exception):
+        logger.warning("向量檢索失敗，僅使用關鍵字檢索結果：%s", vec_res)
+        vec_res = []
+    return kw_res, vec_res
+
+
+async def _legacy_dual_search(
+    user: AuthenticatedUser,
+    query: str,
+    document_id_filter: Optional[str],
+    category_filter: Optional[str],
+    match_threshold: float,
+    vector_count: int,
+) -> tuple[List[dict], List[dict]]:
+    """
+    舊版檢索（整批抓回 Python 計算）。只在資料庫尚未執行 013 遷移檔時作為備援，
+    讓「先部署程式、後執行 SQL」的過渡期間搜尋不會中斷。文件多時很慢且超過 1000 筆會漏資料。
+    """
+    doc_map: Dict[str, str] = {}
+    doc_meta_map: Dict[str, dict] = {}
+    doc_scope_map: Dict[str, str] = {}
+    allowed_doc_ids: Optional[set[str]] = None
+
+    admin_supabase = get_admin_supabase()
+    docs_res = (
+        visible_documents_query(
+            admin_supabase, user, select="id, filename, updated_at, scope, club_id", status_filter="completed"
+        )
+        .order("updated_at", desc=True)
+        .execute()
+    )
+    docs = docs_res.data or []
+    doc_map = {d["id"]: d["filename"] for d in docs}
+    doc_scope_map = {d["id"]: d.get("scope") or "club" for d in docs}
+    doc_ids = [d["id"] for d in docs]
+    if doc_ids:
+        c0_res = (
+            admin_supabase.table("document_chunks")
+            .select("document_id, metadata")
+            .in_("document_id", doc_ids)
+            .eq("chunk_index", 0)
+            .execute()
+        )
+        for r in c0_res.data or []:
+            m = r.get("metadata") or {}
+            doc_meta_map[r["document_id"]] = m.get("extracted_metadata") or {}
+
+    if document_id_filter:
+        allowed_doc_ids = {document_id_filter} if document_id_filter in doc_map else set()
+    elif category_filter:
+        matched_ids = {did for did, em in doc_meta_map.items() if em.get("category") == category_filter}
+        if matched_ids:
+            allowed_doc_ids = matched_ids
+
+    # 文件白名單永遠限制在可見範圍內（不可為 None，否則管理員連線會撈到全部）
+    if allowed_doc_ids is None:
+        allowed_doc_ids = set(doc_map.keys())
+    if not allowed_doc_ids:
+        return [], []
+
+    kw_hits = lexical_keyword_search(
+        user=user, query=query, allowed_doc_ids=allowed_doc_ids, doc_map=doc_map, doc_meta_map=doc_meta_map
+    )
+    vec_hits = await dense_vector_search(
+        user=user,
+        query=query,
+        allowed_doc_ids=allowed_doc_ids,
+        doc_map=doc_map,
+        doc_meta_map=doc_meta_map,
+        match_threshold=match_threshold,
+        match_count=vector_count,
+    )
+    for item in kw_hits + vec_hits:
+        item["scope"] = doc_scope_map.get(item.get("document_id"), "club")
+    return kw_hits, vec_hits
+
+
 @traceable(name="module6_hybrid_rerank_pipeline", run_type="retriever")
 async def execute_hybrid_rerank_search(
     user: AuthenticatedUser,
@@ -413,87 +666,31 @@ async def execute_hybrid_rerank_search(
     top_k: int = 8,
 ) -> List[dict]:
     """
-    模組 6 完整檢索管道：
-    1. 模組 4 元數據條件過濾（依 document_id 或 AI category 建立候選文件白名單）
-    2. 軌道 A：關鍵字全文檢索（Lexical Search -> keyword_rank）
-    3. 軌道 B：pgvector 768 維度向量檢索（Vector Search -> vector_rank）
-    4. 階段二：RRF 倒數排名融合（Reciprocal Rank Fusion -> rrf_score & match_type）
-    5. 階段三：AI 精準重排序（Reranking -> rerank_score & rerank_reason）
+    完整檢索管道：
+    1. 軌道 A 關鍵字檢索 ＋ 軌道 B 向量檢索（模組 13：皆由資料庫執行並同時進行，可見性規則在 SQL 內套用）
+    2. RRF 倒數排名融合（rrf_score & match_type）
+    3. AI 精準重排序（rerank_score & rerank_reason）
     """
-    doc_map: Dict[str, str] = {}
-    doc_meta_map: Dict[str, dict] = {}
-    doc_scope_map: Dict[str, str] = {}
-    allowed_doc_ids: Optional[set[str]] = None
-
+    vector_count = top_k + 4
     try:
-        admin_supabase = get_admin_supabase()
-        # 模組 9：只讀取此使用者可見的文件（地區級 + 本社；管理員全部）
-        docs_res = (
-            visible_documents_query(
-                admin_supabase, user, select="id, filename, updated_at, scope, club_id", status_filter="completed"
-            )
-            .order("updated_at", desc=True)
-            .execute()
+        kw_hits, vec_hits = await _db_side_dual_search(
+            user, query, document_id_filter, category_filter, match_threshold, vector_count
         )
-        docs = docs_res.data or []
-        doc_map = {d["id"]: d["filename"] for d in docs}
-        doc_scope_map = {d["id"]: d.get("scope") or "club" for d in docs}
-        doc_ids = [d["id"] for d in docs]
-        if doc_ids:
-            c0_res = (
-                admin_supabase.table("document_chunks")
-                .select("document_id, metadata")
-                .in_("document_id", doc_ids)
-                .eq("chunk_index", 0)
-                .execute()
+    except Exception as e:
+        if not _is_missing_function_error(e):
+            logger.exception("資料庫端檢索失敗")
+            return []
+        logger.warning("資料庫尚未執行 013_module13_db_side_search.sql，暫時改用舊版檢索（較慢）")
+        try:
+            kw_hits, vec_hits = await _legacy_dual_search(
+                user, query, document_id_filter, category_filter, match_threshold, vector_count
             )
-            for r in c0_res.data or []:
-                m = r.get("metadata") or {}
-                doc_meta_map[r["document_id"]] = m.get("extracted_metadata") or {}
+        except Exception:
+            logger.exception("舊版檢索失敗")
+            return []
 
-        if document_id_filter:
-            # 指定文件必須在可見清單內，否則視為沒有任何可檢索文件
-            allowed_doc_ids = {document_id_filter} if document_id_filter in doc_map else set()
-        elif category_filter:
-            matched_ids = {
-                did
-                for did, em in doc_meta_map.items()
-                if em.get("category") == category_filter
-            }
-            if matched_ids:
-                allowed_doc_ids = matched_ids
-    except Exception:
-        pass
-
-    # 模組 9：雙軌檢索的文件白名單永遠限制在可見範圍內（不可為 None，否則管理員連線會撈到全部）
-    if allowed_doc_ids is None:
-        allowed_doc_ids = set(doc_map.keys())
-    if not allowed_doc_ids:
-        return []
-
-    # 1. 執行雙軌檢索
-    kw_hits = lexical_keyword_search(
-        user=user,
-        query=query,
-        allowed_doc_ids=allowed_doc_ids,
-        doc_map=doc_map,
-        doc_meta_map=doc_meta_map,
-    )
-    vec_hits = await dense_vector_search(
-        user=user,
-        query=query,
-        allowed_doc_ids=allowed_doc_ids,
-        doc_map=doc_map,
-        doc_meta_map=doc_meta_map,
-        match_threshold=match_threshold,
-        match_count=top_k + 4,
-    )
-
-    # 2. 執行 RRF 倒數排名融合
     fused_candidates = reciprocal_rank_fusion(kw_hits, vec_hits, k=RRF_K)
-
-    # 3. 執行 AI 重排序與零遺漏保護
     final_results = await rerank_candidates(query, fused_candidates, top_k=top_k)
     for r in final_results:
-        r["scope"] = doc_scope_map.get(r.get("document_id"), "club")
+        r.setdefault("scope", "club")
     return final_results

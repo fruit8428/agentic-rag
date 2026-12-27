@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Optional
 
 from fastapi import Depends, HTTPException, status
@@ -34,8 +35,11 @@ class AuthenticatedUser:
         return settings.REQUIRE_PASSWORD_CHANGE and self.using_default_password and not self.is_admin
 
 
+@lru_cache(maxsize=1)
 def get_admin_supabase() -> Client:
-    """回傳具備 Service Role 權限的 Supabase Client（僅用於系統管理操作，會繞過 RLS，使用時必須自行套用可見性規則）。"""
+    """回傳具備 Service Role 權限的 Supabase Client（僅用於系統管理操作，會繞過 RLS，使用時必須自行套用可見性規則）。
+    模組 13：整個程式共用同一個連線，不再每次呼叫都重新建立（省下重複的連線時間）。
+    注意：不可在這個 client 上呼叫 auth.sign_in_*，否則會把它的身分換成登入者。"""
     return create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
 
 

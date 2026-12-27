@@ -101,7 +101,8 @@
 - [x] 2. SQL 函數（`supabase/migrations/013_module13_db_side_search.sql`：`searchable_documents`、`search_chunks_by_vector`、`search_chunks_by_keywords`；可見性在 SQL 內套用，僅 `service_role` 可呼叫）
 - [x] 3. 後端（`services/hybrid_search.py` 改為並行呼叫兩個 SQL 函數，資料庫未更新時自動退回舊版；`auth.py` 的管理連線改為共用）
 - [x] 4. 驗證（`backend/tests/test_module13_db_search.py` 12 項整合測試於本機 PostgreSQL + pgvector 通過；本機量測 2 萬分塊下向量檢索由約 0.8 秒降至約 27 毫秒，且不再受 1000 筆上限截斷）
-- [ ] 5. 在 Supabase 執行 013 遷移檔，部署後以實際問題確認搜尋結果與速度
+- [x] 5. 已在 Supabase（3523RAG）執行 013 遷移檔：四個函數建立成功，關鍵字與向量檢索可回傳結果，僅 service_role 可呼叫
+- [ ] 6. 部署後以實際問題確認搜尋結果與速度
 
 ### 模組 14：改用 Claude 回答問題
 - [x] 1. 規劃並建立模組 14 實施計劃（`.agent/plans/14.改用Claude回答.md`）

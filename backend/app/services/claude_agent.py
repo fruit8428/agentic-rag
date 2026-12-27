@@ -264,6 +264,7 @@ async def run_tool(
             focus_scope=focus,
             document_id_filter=document_id_filter,
             category_filter=category_filter,
+            use_llm_synthesis=False,
         )
         cards = [res["source_card"]] if res.get("source_card") else []
         return res.get("distilled_report") or "沒有分析結果。", cards, args["task_description"][:60], False

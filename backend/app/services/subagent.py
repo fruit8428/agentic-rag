@@ -67,8 +67,12 @@ async def execute_isolated_subagent(
     focus_scope: Optional[str] = None,
     document_id_filter: Optional[str] = None,
     category_filter: Optional[str] = None,
+    use_llm_synthesis: bool = True,
 ) -> dict:
     """
+    use_llm_synthesis=False 時跳過 Gemini 的摘要潤飾（統計數字本來就由程式算出，
+    由 Claude 回答時不需要這一步，可省下數十秒）。
+
     模組 8：具備獨立隔離上下文（Isolated Context Window）的全文件深度分析子代理。
     子代理擁有自己專屬的內部嵌套工具（Nested Tools），在隔離記憶體中掃描整份文件的所有分塊，
     完成跨頁/跨章節聚合與推理後，僅將高密度精華報告回傳給主代理，避免主對話線程上下文膨脹與污染！
@@ -297,6 +301,8 @@ async def execute_isolated_subagent(
     )
 
     try:
+        if not use_llm_synthesis:
+            raise RuntimeError("skip synthesis")
         isolated_messages = [
             {
                 "role": "system",

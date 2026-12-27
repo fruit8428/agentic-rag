@@ -355,3 +355,19 @@ def test_compare_endpoint_is_admin_only_and_validates_input(monkeypatch):
             asyncio.run(admin_router.admin_compare_models(bad, admin_user))
         assert exc.value.status_code == 400
 
+
+def test_subagent_tool_skips_gemini_synthesis(monkeypatch):
+    """由 Claude 回答時，整份文件分析不再額外呼叫 Gemini 潤飾摘要（曾造成單題超過 60 秒）。"""
+    seen = {}
+
+    async def fake_subagent(**kw):
+        seen.update(kw)
+        return {"distilled_report": "報告", "source_card": None}
+
+    monkeypatch.setattr(ca, "execute_isolated_subagent", fake_subagent)
+    text, _, _, is_error = asyncio.run(
+        ca.run_tool(USER, "delegate_to_document_subagent", {"task_description": "統計第六分區", "focus_scope": "06-"}, True, None, None)
+    )
+    assert text == "報告" and not is_error
+    assert seen["use_llm_synthesis"] is False
+

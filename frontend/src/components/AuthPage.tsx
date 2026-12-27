@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { publicFetch, type ClubPublic, type SessionResponse } from '../lib/api'
 import {
-  Sparkles, Lock, ArrowRight, Loader2, CheckCircle2, AlertCircle, Building2, KeyRound, ShieldCheck, Mail, X,
+  Sparkles, Lock, ArrowRight, Loader2, CheckCircle2, AlertCircle, Building2, KeyRound, ShieldCheck, Mail, X, Eye, EyeOff,
 } from 'lucide-react'
 
 const ADMIN_VALUE = '__admin__'
@@ -42,6 +42,7 @@ export function AuthPage() {
   const [activationCode, setActivationCode] = useState('')
   const [confirm, setConfirm] = useState('')
   const [showContact, setShowContact] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -259,7 +260,7 @@ export function AuthPage() {
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-500 absolute left-4 top-4" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 minLength={6}
                 value={password}
@@ -272,8 +273,17 @@ export function AuthPage() {
                     : '全社共用這組密碼，請妥善保管'
                 }
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                className={inputCls}
+                className={inputCls.replace('pr-4', 'pr-12')}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? '隱藏密碼' : '顯示密碼'}
+                title={showPassword ? '隱藏密碼' : '顯示密碼'}
+                className="absolute right-3 top-2.5 p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              >
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
             </div>
           </div>
 
@@ -283,14 +293,14 @@ export function AuthPage() {
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-500 absolute left-4 top-4" />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   minLength={6}
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
                   placeholder="請再輸入一次"
                   autoComplete="new-password"
-                  className={inputCls}
+                  className={inputCls.replace('pr-4', 'pr-12')}
                 />
               </div>
             </div>

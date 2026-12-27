@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Building2, KeyRound, Loader2, CheckCircle2, AlertCircle, ShieldCheck } from 'lucide-react'
+import { Building2, KeyRound, Loader2, CheckCircle2, AlertCircle, ShieldCheck, Eye, EyeOff } from 'lucide-react'
 import { apiFetch, publicFetch, type MyClub, type SessionResponse } from '../lib/api'
 import { supabase } from '../lib/supabase'
 
@@ -15,6 +15,7 @@ export function ClubSettingsView({ accessToken, me, onChanged }: ClubSettingsVie
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
   const [loading, setLoading] = useState(false)
+  const [showPasswords, setShowPasswords] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const isAdminOnly = me.role === 'admin' && !me.club_id
@@ -84,7 +85,7 @@ export function ClubSettingsView({ accessToken, me, onChanged }: ClubSettingsVie
               <label key={i} className="block space-y-1.5">
                 <span className="text-xs font-medium text-slate-300">{label as string}</span>
                 <input
-                  type="password"
+                  type={showPasswords ? 'text' : 'password'}
                   value={value as string}
                   onChange={(e) => (setter as (v: string) => void)(e.target.value)}
                   autoComplete="new-password"
@@ -92,6 +93,14 @@ export function ClubSettingsView({ accessToken, me, onChanged }: ClubSettingsVie
                 />
               </label>
             ))}
+            <button
+              type="button"
+              onClick={() => setShowPasswords((v) => !v)}
+              className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200"
+            >
+              {showPasswords ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {showPasswords ? '隱藏密碼' : '顯示密碼'}
+            </button>
             {error && (
               <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /><span>{error}</span>

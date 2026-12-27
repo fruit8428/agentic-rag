@@ -110,7 +110,7 @@
 - [x] 3. AI 指示改寫為適用一般公告查詢（不再只針對年會頒獎名單）
 - [x] 4. 驗證（`backend/tests/test_module14_claude_agent.py` 15 項測試以模擬回應通過；前端 TypeScript 檢查通過）
 - [x] 5. 預覽版以真正的 API 金鑰驗證：Claude 回答正確；伺服器改到新加坡、套用 013、移除 Gemini 規劃步驟後，單題由 30–60 秒降至 6–10 秒
-- [ ] 5b. 以型號比較頁比較 Sonnet 5.6 與 Opus 5.6 後，決定 `CLAUDE_MODEL` 與 `CLAUDE_EFFORT`
+- [x] 5b. 以型號比較頁實測 9 題（查人、口語、分區統計、查無資料）：Sonnet 5.6 答案皆正確、速度相當、費用為 Opus 5.6 的 1/2～1/4；預設改為 `claude-sonnet-5-6` + `low`
 - [ ] 6. 在 Vercel 設定 `ANTHROPIC_API_KEY`、`CLAUDE_MODEL`、`CLAUDE_EFFORT` 後部署
 
 ### 模組 15：型號比較頁（管理員專用）

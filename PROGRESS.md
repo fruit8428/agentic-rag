@@ -88,3 +88,11 @@
 - [x] 4. 驗證（`backend/tests/test_module11_password_gate.py` 9 項單元測試通過；前端 TypeScript 檢查通過）
 - [ ] 5. 正式上線當天：到 Vercel 將 `REQUIRE_PASSWORD_CHANGE` 設為 `true` 並重新部署，並在瀏覽器以一個仍用預設密碼的社實際登入確認
 
+### 模組 12：各社可發布地區公開文件（分區訊息併入地區公開）
+- [x] 1. 規劃並建立模組 12 實施計劃（`.agent/plans/12.各社可發布地區公開文件.md`）；決策：不另設分區權限層級
+- [x] 2. 後端（`routers/documents.py`：社帳號可上傳地區公開文件、同名改版只套用在自己上傳的文件以防覆蓋他社文件、地區公開文件回傳發布社名 `published_by`）
+- [x] 3. 前端（`IngestView.tsx`：所有帳號皆可選「地區／分區公開」並顯示公開提醒；文件清單顯示發布的社）
+- [x] 4. 資料庫遷移檔（`supabase/migrations/012_module12_clubs_publish_district.sql`：RLS 新增規則與後端一致）
+- [x] 5. 驗證（`backend/tests/test_module12_club_publish.py` 9 項單元測試通過；前端 TypeScript 檢查通過）
+- [ ] 6. 在 Supabase 執行 012 遷移檔，並以社帳號在瀏覽器實際上傳一份公開文件確認
+

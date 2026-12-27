@@ -67,6 +67,8 @@ interface DocumentItem {
   scope?: 'district' | 'club'
   club_id?: string | null
   club_name?: string | null
+  // 模組 12：地區公開文件若由某社上傳，顯示發布的社名
+  published_by?: string | null
   created_at: string
   updated_at: string
 }
@@ -527,19 +529,21 @@ export function IngestView({ accessToken, userId, clubName, isAdmin }: IngestVie
                 🔒 社內（{clubName}）
               </button>
             )}
-            {isAdmin && (
-              <button
-                onClick={() => setUploadScope('district')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                  uploadScope === 'district' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                🌐 地區公開
-              </button>
-            )}
+            <button
+              onClick={() => setUploadScope('district')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                uploadScope === 'district' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              🌐 地區／分區公開
+            </button>
           </div>
-          <span className="text-[11px] text-slate-500">
-            {uploadScope === 'district' ? '全 3523 地區社友都能查閱' : '只有貴社社友能查閱'}
+          <span className={`text-[11px] ${uploadScope === 'district' && !isAdmin ? 'text-amber-300' : 'text-slate-500'}`}>
+            {uploadScope === 'district'
+              ? isAdmin
+                ? '全 3523 地區社友都能查閱'
+                : '⚠️ 全 3523 地區所有社的社友都能查閱，請確認內容適合公開（分區訊息請選這個）'
+              : '只有貴社社友能查閱'}
           </span>
         </div>
 
@@ -631,7 +635,7 @@ export function IngestView({ accessToken, userId, clubName, isAdmin }: IngestVie
                             </p>
                             {doc.scope === 'district' ? (
                               <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold">
-                                🌐 地區公開
+                                🌐 地區公開{doc.published_by ? `・${doc.published_by} 發布` : ''}
                               </span>
                             ) : (
                               <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[11px] font-semibold">

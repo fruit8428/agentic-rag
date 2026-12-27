@@ -32,6 +32,8 @@ class DocumentItem(BaseModel):
     scope: str = "club"
     club_id: Optional[str] = None
     club_name: Optional[str] = None
+    # 模組 12：地區公開文件若由某社上傳，顯示發布的社名
+    published_by: Optional[str] = None
     created_at: str
     updated_at: str
 
@@ -142,7 +144,7 @@ async def list_documents(user: AuthenticatedUser = Depends(require_club_member))
             .execute()
         )
         docs = [flatten_club_name(d) for d in (res.data or [])]
-        return enrich_documents_with_sync_info(admin_supabase, docs)
+        return attach_publisher_names(admin_supabase, enrich_documents_with_sync_info(admin_supabase, docs))
     except Exception as e:
         err_str = str(e)
         if "relation" in err_str and "does not exist" in err_str:
@@ -156,11 +158,39 @@ async def list_documents(user: AuthenticatedUser = Depends(require_club_member))
         )
 
 
+def attach_publisher_names(admin_supabase, docs: list[dict]) -> list[dict]:
+    """模組 12：替地區公開文件補上發布的社名（由社帳號上傳者）；管理員上傳的不標示。"""
+    uploader_ids = {d.get("user_id") for d in docs if d.get("scope") == "district" and d.get("user_id")}
+    if not uploader_ids:
+        return docs
+    try:
+        res = admin_supabase.table("clubs").select("auth_user_id, name").in_("auth_user_id", list(uploader_ids)).execute()
+        name_by_uid = {c["auth_user_id"]: c["name"] for c in (res.data or [])}
+    except Exception:
+        name_by_uid = {}
+    for d in docs:
+        if d.get("scope") == "district":
+            d["published_by"] = name_by_uid.get(d.get("user_id"))
+    return docs
+
+
+def owned_or_all(user: AuthenticatedUser, docs: list[dict]) -> list[dict]:
+    """
+    模組 12：上傳時「同名視為改版」只能套用在自己上傳的文件。
+    否則開放各社上傳地區公開文件後，A 社只要用相同檔名就能覆蓋 B 社或地區辦公室的文件。
+    管理員維持原行為（可改版任何文件）。
+    """
+    if user.is_admin:
+        return docs
+    return [d for d in docs if d.get("user_id") == user.id]
+
+
 def resolve_upload_scope(user: AuthenticatedUser, scope: Optional[str]) -> tuple[str, Optional[str]]:
     """
-    模組 9：決定上傳文件的範圍。
-    - 一般社友：只能上傳「本社社內」文件。
+    模組 9／12：決定上傳文件的範圍。
+    - 社帳號：可上傳「本社社內」或「地區公開」文件（模組 12 起開放，供執秘發布分區／地區訊息）。
     - 管理員：可選「地區公開」；未指定時，有所屬社則預設社內，否則預設地區公開。
+    - 未指定範圍時，社帳號一律預設社內，避免誤把社內資料公開。
     回傳 (scope, club_id)。
     """
     requested = (scope or "").strip().lower() or None
@@ -169,8 +199,6 @@ def resolve_upload_scope(user: AuthenticatedUser, scope: Optional[str]) -> tuple
     if requested is None:
         requested = "club" if user.club_id else "district"
     if requested == "district":
-        if not user.is_admin:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有地區管理員可以上傳地區公開文件")
         return "district", None
     if not user.club_id:
         raise HTTPException(status_code=400, detail="您尚未加入任何社，無法上傳社內文件")
@@ -215,7 +243,7 @@ async def upload_document(
             existing_q = existing_q.eq("club_id", target_club_id)
         existing_docs_res = existing_q.order("updated_at", desc=True).execute()
         existing_docs = enrich_documents_with_sync_info(
-            admin_supabase, [flatten_club_name(d) for d in (existing_docs_res.data or [])]
+            admin_supabase, owned_or_all(user, [flatten_club_name(d) for d in (existing_docs_res.data or [])])
         )
 
         # 情況 A：檢查是否與任何已完成的現有文件擁有完全相同的 SHA-256 檔案雜湊
@@ -359,6 +387,7 @@ async def upload_document(
 
         doc_record = res.data[0]
         doc_record["club_name"] = user.club_name if target_scope == "club" else None
+        doc_record["published_by"] = user.club_name if target_scope == "district" and not user.is_admin else None
         doc_record["content_hash"] = file_hash
         doc_record["sync_summary"] = None
         doc_record["extracted_metadata"] = None

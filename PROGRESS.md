@@ -80,3 +80,11 @@
 - [x] 5. 端到端驗證與部署（`backend/tests/e2e_module10.py`：本機 60 項、正式網址 59 項全部通過；已部署至 https://agentic-rag-dusky.vercel.app ）
 - [x] 6. 管理後台可查看各社目前社密碼（`services/club_secrets.py` 以 `CLUB_PASSWORD_SECRET` 加密存於 `clubs.password_enc`；`AdminView` 顯示／複製）
 - [x] 7. 全部社以統一預設密碼直接啟用（`backend/scripts/activate_all_clubs.py`；新社預設自動啟用；仍用預設密碼的社登入後顯示更改提醒；改密碼後自動重新登入；測試增為 73 項）
+
+### 模組 11：強制更改預設密碼（正式上線保險）
+- [x] 1. 規劃並建立模組 11 實施計劃（`.agent/plans/11.強制更改預設密碼.md`）
+- [x] 2. 後端（`config.py` 新增 `REQUIRE_PASSWORD_CHANGE` 開關，預設關閉；`auth.py` 於登入驗證時判斷是否仍為預設密碼，`require_club_member` 擋下未改密碼的社、新增 `require_bound_account` 供改密碼端點使用；`routers/clubs.py` 回傳 `must_change_password` 並拒絕以預設密碼作為新密碼）
+- [x] 3. 前端（`App.tsx` 鎖定在「社設定」並顯示說明橫幅，改完密碼立即解鎖）
+- [x] 4. 驗證（`backend/tests/test_module11_password_gate.py` 9 項單元測試通過；前端 TypeScript 檢查通過）
+- [ ] 5. 正式上線當天：到 Vercel 將 `REQUIRE_PASSWORD_CHANGE` 設為 `true` 並重新部署，並在瀏覽器以一個仍用預設密碼的社實際登入確認
+

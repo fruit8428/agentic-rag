@@ -101,11 +101,15 @@ export default function App() {
     )
   }
 
+  // 模組 11：正式上線後仍用預設密碼的社，只能停留在「社設定」直到改完密碼
+  const locked = me.must_change_password
+  const currentTab: Tab = locked ? 'club' : activeTab
+
   const tabs: { key: Tab; label: string; Icon: typeof MessageSquare; show: boolean }[] = [
-    { key: 'chat', label: 'AI 聊天', Icon: MessageSquare, show: true },
-    { key: 'ingest', label: '文件導入', Icon: FileText, show: true },
+    { key: 'chat', label: 'AI 聊天', Icon: MessageSquare, show: !locked },
+    { key: 'ingest', label: '文件導入', Icon: FileText, show: !locked },
     { key: 'club', label: '社設定', Icon: Settings, show: true },
-    { key: 'admin', label: '管理', Icon: ShieldCheck, show: isAdmin },
+    { key: 'admin', label: '管理', Icon: ShieldCheck, show: isAdmin && !locked },
   ]
 
   return (
@@ -130,7 +134,7 @@ export default function App() {
                 key={key}
                 onClick={() => setActiveTab(key)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition cursor-pointer ${
-                  activeTab === key ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                  currentTab === key ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -153,7 +157,13 @@ export default function App() {
       </header>
 
       {/* 仍使用統一預設密碼：提醒盡快更改 */}
-      {me.using_default_password && activeTab !== 'club' && (
+      {locked && (
+        <div className="px-4 sm:px-6 py-2 bg-red-500/10 border-b border-red-500/30 text-red-200 text-xs sm:text-sm flex flex-wrap items-center gap-2 shrink-0">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>貴社仍在使用地區統一的預設密碼。為了保護貴社的社內資料，請先在下方更改社密碼，完成後即可開始使用。</span>
+        </div>
+      )}
+      {!locked && me.using_default_password && currentTab !== 'club' && (
         <div className="px-4 sm:px-6 py-2 bg-amber-500/10 border-b border-amber-500/30 text-amber-200 text-xs sm:text-sm flex flex-wrap items-center gap-2 shrink-0">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>貴社目前仍使用地區統一的預設密碼，任何知道預設密碼的人都能登入。請盡快到「社設定」更改社密碼。</span>
@@ -164,8 +174,8 @@ export default function App() {
       )}
 
       {/* 主內容視圖 */}
-      {activeTab === 'chat' && <ChatView accessToken={session.access_token} />}
-      {activeTab === 'ingest' && (
+      {currentTab === 'chat' && <ChatView accessToken={session.access_token} />}
+      {currentTab === 'ingest' && (
         <IngestView
           accessToken={session.access_token}
           userId={session.user.id}
@@ -173,8 +183,8 @@ export default function App() {
           isAdmin={isAdmin}
         />
       )}
-      {activeTab === 'club' && <ClubSettingsView accessToken={session.access_token} me={me} onChanged={() => setMe({ ...me, using_default_password: false })} />}
-      {activeTab === 'admin' && isAdmin && <AdminView accessToken={session.access_token} />}
+      {currentTab === 'club' && <ClubSettingsView accessToken={session.access_token} me={me} onChanged={() => setMe({ ...me, using_default_password: false, must_change_password: false })} />}
+      {currentTab === 'admin' && isAdmin && <AdminView accessToken={session.access_token} />}
     </div>
   )
 }

@@ -45,6 +45,7 @@ export interface MyClub {
   club_id: string | null
   club_name: string | null
   using_default_password: boolean
+  must_change_password: boolean
 }
 
 export interface ClubPublic {

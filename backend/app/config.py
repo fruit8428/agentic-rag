@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     CLUB_PASSWORD_SECRET: str = os.getenv("CLUB_PASSWORD_SECRET", "").strip()
     # 模組 10：新社建立時統一使用的預設社密碼（執秘登入後應自行更改）
     CLUB_DEFAULT_PASSWORD: str = os.getenv("CLUB_DEFAULT_PASSWORD", "").strip() or "123456"
+    # 模組 11：正式上線開關。設為 true 後，仍使用預設密碼的社登入後必須先改密碼才能使用其他功能
+    REQUIRE_PASSWORD_CHANGE: bool = os.getenv("REQUIRE_PASSWORD_CHANGE", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 settings = Settings()

@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from supabase import Client, create_client
 
 from app.config import settings
+from app.services import club_secrets
 
 security = HTTPBearer()
 
@@ -20,10 +21,17 @@ class AuthenticatedUser:
     club_id: Optional[str] = None
     club_name: Optional[str] = None
     role: str = "member"
+    # 模組 11：此社是否仍在使用地區統一的預設密碼
+    using_default_password: bool = False
 
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
+
+    @property
+    def must_change_password(self) -> bool:
+        """正式上線開關開啟後，仍用預設密碼的社帳號必須先改密碼。管理員不受限。"""
+        return settings.REQUIRE_PASSWORD_CHANGE and self.using_default_password and not self.is_admin
 
 
 def get_admin_supabase() -> Client:
@@ -48,7 +56,7 @@ def load_profile(admin_supabase: Client, user_id: str, email: str) -> dict:
     """
     res = (
         admin_supabase.table("profiles")
-        .select("user_id, club_id, role, clubs(name)")
+        .select("user_id, club_id, role, clubs(name, password_enc)")
         .eq("user_id", user_id)
         .execute()
     )
@@ -103,6 +111,9 @@ async def get_current_user(
         raise HTTPException(status_code=500, detail=f"讀取社友資料失敗: {err}")
 
     club_rel = profile.get("clubs") or {}
+    using_default = False
+    if isinstance(club_rel, dict) and club_rel.get("password_enc"):
+        using_default = club_secrets.decrypt_password(club_rel["password_enc"]) == settings.CLUB_DEFAULT_PASSWORD
     return AuthenticatedUser(
         id=user_resp.user.id,
         email=email,
@@ -111,17 +122,31 @@ async def get_current_user(
         club_id=profile.get("club_id"),
         club_name=club_rel.get("name") if isinstance(club_rel, dict) else None,
         role=profile.get("role") or "member",
+        using_default_password=using_default,
     )
 
 
-async def require_club_member(
+async def require_bound_account(
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> AuthenticatedUser:
-    """必須已加入某個社（管理員例外）才能使用知識庫、聊天與文件功能。"""
+    """必須已綁定某個社（管理員例外）。不檢查預設密碼，僅供「更改密碼」這類必須永遠可用的端點使用。"""
     if not user.club_id and not user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="此帳號尚未綁定任何社，請聯絡地區管理員",
+        )
+    return user
+
+
+async def require_club_member(
+    user: AuthenticatedUser = Depends(require_bound_account),
+) -> AuthenticatedUser:
+    """必須已加入某個社（管理員例外）才能使用知識庫、聊天與文件功能。
+    模組 11：正式上線後，仍使用預設密碼的社必須先改密碼。"""
+    if user.must_change_password:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="貴社仍在使用預設密碼，請先到「社設定」更改社密碼後再使用",
         )
     return user
 

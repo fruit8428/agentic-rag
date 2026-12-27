@@ -85,8 +85,16 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "natural_query": {"type": "string", "description": "要統計的問題，用自然語言完整描述"},
+                "keywords": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "要在所有文件中逐行比對並計數的核心詞語，例如 [\"松青\"] 或 [\"保羅哈里斯\"]。"
+                        "社名去掉「社」「扶輪社」。只是要盤點知識庫有哪些文件時填空陣列。"
+                    ),
+                },
             },
-            "required": ["natural_query"],
+            "required": ["natural_query", "keywords"],
             "additionalProperties": False,
         },
     },
@@ -224,13 +232,17 @@ async def run_tool(
         return f"找到 {len(matches)} 個相關段落：\n\n{body}", [_source_card(m) for m in matches], query, False
 
     if name == "query_structured_database":
-        if not _valid_input(args, ("natural_query",)):
-            return "工具輸入無效：需要 natural_query 字串。", [], "", True
+        kws = args.get("keywords") if isinstance(args, dict) else None
+        if not _valid_input(args, ("natural_query",)) or not (
+            isinstance(kws, list) and all(isinstance(k, str) for k in kws)
+        ):
+            return "工具輸入無效：需要 natural_query 字串與 keywords 字串陣列。", [], "", True
         res = await execute_structured_sql_tool(
             user=user,
             natural_query=args["natural_query"],
             document_id_filter=document_id_filter,
             category_filter=category_filter,
+            keywords=kws,
         )
         cards = [res["source_card"]] if res.get("source_card") else []
         return res.get("summary_markdown") or "沒有統計結果。", cards, args["natural_query"], False

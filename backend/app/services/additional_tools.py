@@ -141,13 +141,34 @@ async def execute_structured_sql_tool(
     natural_query: str,
     document_id_filter: Optional[str] = None,
     category_filter: Optional[str] = None,
+    keywords: Optional[List[str]] = None,
 ) -> dict:
     """
+    keywords 有給（含空列表）時直接使用，不再另外呼叫 LLM 規劃；模組 14 由 Claude 在工具輸入中提供。
+
     模組 7 工具 B：Text-to-SQL 結構化數據查詢工具（`query_structured_database`）。
     針對「知識庫總覽盤點」、「分類統計」、「全文件得獎筆數/分區/社團聚合統計」執行 100% 跨分塊結構化分析，
     不受限於單次向量檢索 Top-8 段落上限。
     """
-    plan = await generate_sql_plan(natural_query)
+    if keywords is not None:
+        kws: List[str] = []
+        for kw in keywords:
+            core = normalize_entity_keyword(str(kw))
+            if core and core not in kws:
+                kws.append(core)
+        cond = " OR ".join(f"content ILIKE '%{k}%'" for k in kws)
+        plan = StructuredSqlQueryPlanSchema(
+            query_mode="combined_analytics" if kws else "kb_inventory",
+            filter_keywords=kws,
+            sql_preview=(
+                f"SELECT document_id, chunk_index, content FROM public.document_chunks WHERE {cond}"
+                if kws
+                else "SELECT filename, category, total_chunks FROM public.user_documents_analytics WHERE status = 'completed'"
+            ),
+            explanation="跨全部可見文件逐行統計" if kws else "盤點知識庫文件",
+        )
+    else:
+        plan = await generate_sql_plan(natural_query)
     admin_supabase = get_admin_supabase()
 
     # 1. 讀取此使用者可見的所有已完成文件（模組 9：地區級 + 本社）

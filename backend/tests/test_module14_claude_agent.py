@@ -261,3 +261,36 @@ def test_errors_become_plain_language():
     assert "稍後再試" in ca.friendly_error(status_error(anthropic.InternalServerError, 500))
     assert "連不上" in ca.friendly_error(anthropic.APIConnectionError(request=req))
     assert "未預期" in ca.friendly_error(RuntimeError("boom"))
+
+
+def test_statistics_tool_uses_claude_keywords_without_extra_llm_call(harness, monkeypatch):
+    """統計工具的關鍵字由 Claude 直接提供，不再另外呼叫一次 LLM 做規劃（實測那一步曾花 25 秒）。"""
+    from app.services import additional_tools as at
+
+    async def no_llm(*a, **kw):
+        raise AssertionError("不應該再呼叫 LLM 規劃")
+
+    class Q:
+        def __getattr__(self, name):
+            return lambda *a, **kw: self
+
+        def execute(self):
+            return NS(data=[])
+
+    monkeypatch.setattr(at, "generate_sql_plan", no_llm)
+    monkeypatch.setattr(at, "get_admin_supabase", lambda: NS(table=lambda *_: Q()))
+    monkeypatch.setattr(at, "visible_documents_query", lambda *a, **kw: Q())
+    events, client, _ = harness([
+        {"stop": "tool_use", "content": [tool_block("query_structured_database",
+                                                    {"natural_query": "松青社共有幾筆", "keywords": ["松青社"]})]},
+        {"stop": "end_turn", "content": [text_block("好")]},
+    ])
+    result = client.calls[1]["messages"][-1]["content"][0]
+    assert not result.get("is_error") and "松青" in result["content"]
+
+    events, client, _ = harness([
+        {"stop": "tool_use", "content": [tool_block("query_structured_database", {"natural_query": "x"})]},
+        {"stop": "end_turn", "content": [text_block("好")]},
+    ])
+    assert client.calls[1]["messages"][-1]["content"][0]["is_error"] is True
+

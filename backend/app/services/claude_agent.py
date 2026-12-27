@@ -303,13 +303,18 @@ async def run_claude_turn(
     has_documents: bool,
     document_id_filter: Optional[str] = None,
     category_filter: Optional[str] = None,
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+    stats: Optional[dict] = None,
 ) -> AsyncIterator[dict]:
     """
+    model／effort 未指定時使用環境變數的設定；stats 有給時會累加用量（供型號比較頁使用）。
+
     執行一輪問答並產生給前端的事件：
       {"type": "tool_start"|"tool_end", ...}、{"type": "delta", "content": "..."}
     """
     client = get_client()
-    model = settings.CLAUDE_MODEL
+    model = model or settings.CLAUDE_MODEL
     messages = to_claude_messages(history_messages)
     if not messages:
         return
@@ -319,7 +324,7 @@ async def run_claude_turn(
         "max_tokens": MAX_OUTPUT_TOKENS,
         "system": build_system(user),
         "tools": TOOLS,
-        "output_config": {"effort": settings.CLAUDE_EFFORT},
+        "output_config": {"effort": effort or settings.CLAUDE_EFFORT},
         "cache_control": {"type": "ephemeral"},
     }
     if supports_server_fallback(model):
@@ -338,6 +343,15 @@ async def run_claude_turn(
                     produced_text = True
                     yield {"type": "delta", "content": event.text}
             response = await stream.get_final_message()
+
+        if stats is not None:
+            usage = getattr(response, "usage", None)
+            stats["api_calls"] = stats.get("api_calls", 0) + 1
+            for key in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
+                stats[key] = stats.get(key, 0) + int(getattr(usage, key, 0) or 0)
+            served = getattr(response, "model", None)
+            if served:
+                stats["served_model"] = served
 
         stop = response.stop_reason
 

@@ -294,3 +294,64 @@ def test_statistics_tool_uses_claude_keywords_without_extra_llm_call(harness, mo
     ])
     assert client.calls[1]["messages"][-1]["content"][0]["is_error"] is True
 
+
+def test_model_compare_measures_each_model_independently(monkeypatch):
+    """模組 15：同一題交給兩個型號，各自計時、計費；一個失敗不影響另一個。"""
+    from app.services import model_compare as mc
+
+    def usage(i, o, cr=0):
+        return NS(input_tokens=i, output_tokens=o, cache_creation_input_tokens=0, cache_read_input_tokens=cr)
+
+    class PerModelClient:
+        def __init__(self):
+            self.calls = []
+            self.beta = NS(messages=NS(stream=self._stream))
+
+        def _stream(self, **kw):
+            self.calls.append(kw)
+            if kw["model"] == "claude-opus-5-6":
+                raise RuntimeError("boom")
+            turn = {"stop": "end_turn", "content": [text_block("答案")]}
+            s = FakeStream(turn)
+
+            async def final():
+                return NS(stop_reason="end_turn", content=turn["content"], usage=usage(1000, 200, 4000), model=kw["model"])
+
+            s.get_final_message = final
+            return s
+
+    client = PerModelClient()
+    monkeypatch.setattr(ca, "get_client", lambda: client)
+    results = asyncio.run(mc.compare(USER, "問題", ["claude-sonnet-5-6", "claude-opus-5-6"], "low", True))
+    sonnet, opus = results
+    assert sonnet["answer"] == "答案" and sonnet["error"] is None
+    assert sonnet["first_text_seconds"] is not None and sonnet["total_seconds"] >= sonnet["first_text_seconds"]
+    assert sonnet["input_tokens"] == 5000 and sonnet["output_tokens"] == 200 and sonnet["api_calls"] == 1
+    # 1000 × $2 + 4000 × $2 × 0.05 + 200 × $10，除以一百萬
+    assert sonnet["cost_usd"] == pytest.approx(0.0044)
+    assert opus["error"] and opus["answer"] == ""
+    assert {c["model"] for c in client.calls} == {"claude-sonnet-5-6", "claude-opus-5-6"}
+    assert all(c["output_config"] == {"effort": "low"} for c in client.calls)
+
+
+def test_compare_endpoint_is_admin_only_and_validates_input(monkeypatch):
+    from fastapi import HTTPException
+    from app.routers import admin as admin_router
+
+    non_admin = auth.AuthenticatedUser(id="u", email="e", access_token="t", supabase=None, club_id="c", club_name="甲社")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(auth.require_admin(non_admin))
+    assert exc.value.status_code == 403
+
+    admin_user = auth.AuthenticatedUser(id="a", email="e", access_token="t", supabase=None, role="admin")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test")
+    for bad in (
+        admin_router.CompareRequest(question="  "),
+        admin_router.CompareRequest(question="x", effort="max"),
+        admin_router.CompareRequest(question="x", models=["gpt-4"]),
+        admin_router.CompareRequest(question="x" * 2001),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(admin_router.admin_compare_models(bad, admin_user))
+        assert exc.value.status_code == 400
+

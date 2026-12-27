@@ -3,6 +3,7 @@ import {
   Plus, Trash2, KeyRound, Loader2, AlertCircle, CheckCircle2, RefreshCw, ShieldCheck, X, Copy, Check, Ticket, Eye, EyeOff,
 } from 'lucide-react'
 import { apiFetch } from '../lib/api'
+import { ModelCompare } from './ModelCompare'
 
 interface AdminClub {
   id: string
@@ -165,6 +166,8 @@ export function AdminView({ accessToken }: AdminViewProps) {
             <RefreshCw className="w-3.5 h-3.5" /><span>重新整理</span>
           </button>
         </div>
+
+        <ModelCompare accessToken={accessToken} />
 
         {notice && (
           <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center justify-between gap-3">

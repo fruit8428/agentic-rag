@@ -8,6 +8,7 @@ from app.auth import AuthenticatedUser, get_admin_supabase, require_admin
 from app.config import settings
 from app.services import club_accounts as accounts
 from app.services import club_secrets
+from app.services import claude_agent, model_compare
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -177,3 +178,42 @@ async def admin_reset_club_password(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="此社尚未啟用，請把啟用碼交給該社做首次設定")
     accounts.set_club_password(admin, club_id, club["auth_user_id"], payload.new_password)
     return {"status": "ok", "id": club_id, "name": club["name"], "message": "社密碼已重設"}
+
+
+# ---------------------------------------------------------------------------
+# 模組 15：型號比較（同一個問題同時交給多個 Claude 型號，量測速度與費用）
+# ---------------------------------------------------------------------------
+class CompareRequest(BaseModel):
+    question: str
+    effort: str = "medium"
+    models: List[str] = ["claude-sonnet-5-6", "claude-opus-5-6"]
+
+
+@router.post("/compare-models")
+async def admin_compare_models(payload: CompareRequest, user: AuthenticatedUser = Depends(require_admin)):
+    question = payload.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="請輸入要測試的問題")
+    if len(question) > 2000:
+        raise HTTPException(status_code=400, detail="問題太長，請縮短到 2000 字以內")
+    if payload.effort not in model_compare.ALLOWED_EFFORTS:
+        raise HTTPException(status_code=400, detail="思考深度只能是 low、medium 或 high")
+    models = list(dict.fromkeys(payload.models))
+    if not models or len(models) > 3 or any(m not in model_compare.PRICES_PER_MTOK for m in models):
+        raise HTTPException(status_code=400, detail="型號清單無效")
+    if not claude_agent.is_enabled():
+        raise HTTPException(status_code=400, detail="這個環境尚未設定 Claude 金鑰（ANTHROPIC_API_KEY），無法比較")
+
+    admin = get_admin_supabase()
+    has_documents = bool(
+        admin.table("documents").select("id").eq("status", "completed").limit(1).execute().data
+    )
+    results = await model_compare.compare(user, question, models, payload.effort, has_documents)
+    return {
+        "question": question,
+        "effort": payload.effort,
+        "current_model": settings.CLAUDE_MODEL,
+        "current_effort": settings.CLAUDE_EFFORT,
+        "results": results,
+    }
+

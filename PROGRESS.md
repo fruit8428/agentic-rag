@@ -109,6 +109,14 @@
 - [x] 2. 後端（`services/claude_agent.py`：官方 `anthropic` SDK、第一次呼叫即串流、最多 4 輪工具、查不到如實告知、伺服器端備援；`routers/chat.py` 依 `ANTHROPIC_API_KEY` 切換並保留 Gemini 流程；`config.py` 新增 `CLAUDE_MODEL`、`CLAUDE_EFFORT`）
 - [x] 3. AI 指示改寫為適用一般公告查詢（不再只針對年會頒獎名單）
 - [x] 4. 驗證（`backend/tests/test_module14_claude_agent.py` 15 項測試以模擬回應通過；前端 TypeScript 檢查通過）
-- [ ] 5. 以真正的 API 金鑰驗證，並比較 Sonnet 5.6 與 Opus 5.6 的正確性、速度與費用
+- [x] 5. 預覽版以真正的 API 金鑰驗證：Claude 回答正確；伺服器改到新加坡、套用 013、移除 Gemini 規劃步驟後，單題由 30–60 秒降至 6–10 秒
+- [ ] 5b. 以型號比較頁比較 Sonnet 5.6 與 Opus 5.6 後，決定 `CLAUDE_MODEL` 與 `CLAUDE_EFFORT`
 - [ ] 6. 在 Vercel 設定 `ANTHROPIC_API_KEY`、`CLAUDE_MODEL`、`CLAUDE_EFFORT` 後部署
+
+### 模組 15：型號比較頁（管理員專用）
+- [x] 1. 規劃（`.agent/plans/15.型號比較頁.md`）
+- [x] 2. 後端（`services/model_compare.py`、`POST /api/admin/compare-models`；`run_claude_turn` 可指定型號、思考深度並回報用量）
+- [x] 3. 前端（`components/ModelCompare.tsx`，位於「管理」分頁最上方）
+- [x] 4. 驗證（2 項單元測試通過；瀏覽器以模擬回應操作畫面）
+- [ ] 5. 在預覽版以實際問題跑一輪比較
 
